@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 #include <stdexcept>
+#include "decompose.hpp"
 
 struct ExpectedPattern
 {
@@ -37,7 +38,12 @@ struct ExpectedCell
     std::vector<int> inputNodes;
 };
 
-struct ExpectedLiteral {std::string name; Literal::LiteralPolarity polarity; int pin; };
+struct ExpectedLiteral
+{
+    std::string name;
+    Literal::LiteralPolarity polarity;
+    int pin;
+};
 
 static int dp_cover_test(const SubjectGraph &circuit, const std::vector<pattern> &patterns, const std::vector<ExpectedCost> &expected, const std::string &circuit_name)
 {
@@ -103,6 +109,16 @@ static int extract_test(const std::vector<tmap_result> &resultTable, int root, c
         i += 1;
     }
     return problems;
+}
+
+static std::vector<lss::Cube> from_string_multiple_strs(const std::vector<std::string> &listofstrs)
+{
+    std::vector<lss::Cube> result;
+    for (const std::string &str : listofstrs)
+    {
+        result.push_back(lss::Cube::from_string(str));
+    }
+    return result;
 }
 
 int main()
@@ -289,9 +305,93 @@ int main()
         problems += dp_cover_test(circuit3, patterns, expected3, "Chain Circuit");
         problems += extract_test(r3, 6, expectedCells3, "Chain Circuit");
 
-        // -------------------- TEST for cover_to_sop ------------------ //
+        // ----------------- Test for cover_to_sop & new decompose ------------------- //
+        std::vector<std::string> names = {"a", "b", "c"};
+        std::vector<lss::Cube> cout_cover = from_string_multiple_strs({"11-", "1-1", "-11"});
+        std::vector<lss::Cube> sum_cover = from_string_multiple_strs({"001", "010", "100", "111"});
 
-        
+        std::vector<lss::Cube> big_cover = from_string_multiple_strs({"1-0-", "-11-", "0--1", "-0-0", "11-1", "0100"});
+
+        SOP s1 = cover_to_sop(cout_cover, names);
+        SOP s2 = cover_to_sop(sum_cover, names);
+        names.push_back("d");
+        SOP s3 = cover_to_sop(big_cover, names);
+
+        SubjectGraph g1 = decompose(s1, 3);
+        SubjectGraph g2 = decompose(s2, 3);
+        SubjectGraph g3 = decompose(s3, 4);
+
+        auto truthTableGen = [](int n)
+        {
+            int totalRows = 1 << n; // 2^n rows
+            std::vector<std::vector<bool>> table(totalRows, std::vector<bool>(n));
+
+            for (int i = 0; i < totalRows; ++i)
+            {
+                for (int j = 0; j < n; ++j)
+                {
+                    table[i][j] = ((i >> (n - 1 - j)) & 1) != 0;
+                }
+            }
+
+            return table;
+        };
+
+        auto cover_value = [](const std::vector<lss::Cube> &cover, const std::vector<bool> &row) -> bool
+        {
+            for (lss::Cube const &c : cover)
+            {
+                std::size_t match_count = 0;
+                for (std::size_t i = 0; i < c.num_vars(); i++)
+                {
+                    lss::Lit state = c.get(i);
+                    if (state == lss::Lit::One)
+                    {
+                        if (row.at(i))
+                            match_count += 1;
+                    }
+                    else if (state == lss::Lit::Zero)
+                    {
+                        if (!row.at(i))
+                            match_count += 1;
+                    }
+                    else
+                    {
+                        match_count += 1; // DontCare always matches
+                    }
+                }
+                if (match_count == c.num_vars())
+                { 
+                    return true;
+                }
+            }
+            return false;
+        };
+        auto rowlist3 = truthTableGen(3); // Combinations of 3 variables
+        auto rowlist4 = truthTableGen(4); // Combinations of 4 variables
+        int j = 0;
+        for (auto const &r : rowlist3)
+        {   
+            if (evaluate_graph(g1,r) != cover_value(cout_cover,r)){
+                problems +=1;
+                std::cerr<<"ERROR: Graph evaluation not matching with cover evaluation at case cout at row:  " << std::to_string(j)<< std::endl;
+            }
+
+            if (evaluate_graph(g2,r) != cover_value(sum_cover,r)){
+                problems +=1;
+                std::cerr<<"ERROR: Graph evaluation not matching with cover evaluation at case sum at row:  " << std::to_string(j)<< std::endl;
+            }
+            j+=1;
+        }
+        j=0;
+        for (auto const &r : rowlist4)
+        {
+            if (evaluate_graph(g3,r) != cover_value(big_cover,r)){
+                problems +=1;
+                std::cerr<<"ERROR: Graph evaluation not matching with cover evaluation at case big at row:  " << std::to_string(j)<< std::endl;
+            }
+            j+=1;
+        }
 
         if (problems > 0)
         {
@@ -309,5 +409,4 @@ int main()
         std::cerr << e.what() << std::endl;
         return 1;
     }
-
 }
