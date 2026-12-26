@@ -17,7 +17,36 @@ static int literal_node(std::vector<node> &InputVector, const Literal &literal){
     }
 }
 
+static int NAND_chain(std::vector<node> &InputVector, const std::vector<int> &positions){
+    if (positions.size()<2){
+        throw std::invalid_argument("NAND_chain: expected at least 2 positions, but got " +std::to_string(positions.size()));
+    }
+    int acc = positions.at(0);
+    int lastpos = acc;
+
+    for (std::size_t k = 1; k<positions.size(); k++){
+        int pos = positions.at(k);
+        node N;
+        N.NodeType = node::type::NAND;
+        N.Inputs = {acc,pos};
+        InputVector.push_back(N);
+        int nandpos = static_cast<int>(InputVector.size())-1;
+        if (k == positions.size()-1){
+            lastpos = nandpos;
+        } else{
+            node inv_node;
+            inv_node.NodeType = node::type::INV;
+            inv_node.Inputs = {nandpos};
+            InputVector.push_back(inv_node);
+            acc = static_cast<int>(InputVector.size()) - 1;
+        }
+        
+    }
+    return lastpos;
+
+}
 static int build_AND_chain(std::vector<node> &InputVector,const Term &T){
+    /*
     int acc = literal_node(InputVector,T.Literals.at(0));
     int lastpos=acc;
     for (int k = 1; k<T.Literals.size(); k++){
@@ -39,7 +68,15 @@ static int build_AND_chain(std::vector<node> &InputVector,const Term &T){
         
     }
     return lastpos;
+    */
+
+    std::vector<int> positions;
+    for (Literal const &l: T.Literals){
+        positions.push_back(literal_node(InputVector,l));
+    }
+    return NAND_chain(InputVector,positions);
 }
+
 
 static int build_term_complement(std::vector<node> &InputVector, const Term &T){
     node N;
@@ -93,24 +130,18 @@ SubjectGraph decompose(const SOP &function, int num_inputs){
             Result.VectorNode.push_back(N);
             Result.root = static_cast<int>(Result.VectorNode.size()-1);
         }
-    } else if(comps.size()==2){
-        node N;
-        N.NodeType = node::type::NAND;
-        N.Inputs = {comps.at(0), comps.at(1)};
-        Result.VectorNode.push_back(N);
-        if( function.Inverted_Flag == SOP::InvertedFlag::Normal){
-            Result.root = static_cast<int>(Result.VectorNode.size()-1);
-        } else{
-            node inv_node;
-            inv_node.NodeType = node::type::INV;
-            inv_node.Inputs = {static_cast<int>((Result.VectorNode.size()-1))};
-            Result.VectorNode.push_back(inv_node);
-            Result.root = static_cast<int>(Result.VectorNode.size()-1);
-        } 
     } else if(comps.size() == 0){
-        throw std::invalid_argument("Zero number of compliments found");
-    } else if(comps.size()>2){
-        throw std::invalid_argument("More than 2 compliments not supported currently.");
+        throw std::invalid_argument("Zero number of complements found");
+    } else if(comps.size()>=2){
+        int orPos = NAND_chain(Result.VectorNode, comps);
+        if (function.Inverted_Flag == SOP::InvertedFlag::Inverted){
+            node inv_NODE;
+            inv_NODE.NodeType = node::type::INV;
+            inv_NODE.Inputs = {orPos};
+            Result.VectorNode.push_back(inv_NODE);
+            Result.root = static_cast<int>(Result.VectorNode.size()-1);
+        } else Result.root = orPos;
+
     }
     return Result;
 }
