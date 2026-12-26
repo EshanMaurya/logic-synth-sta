@@ -361,7 +361,7 @@ int main()
                     }
                 }
                 if (match_count == c.num_vars())
-                { 
+                {
                     return true;
                 }
             }
@@ -371,28 +371,66 @@ int main()
         auto rowlist4 = truthTableGen(4); // Combinations of 4 variables
         int j = 0;
         for (auto const &r : rowlist3)
-        {   
-            if (evaluate_graph(g1,r) != cover_value(cout_cover,r)){
-                problems +=1;
-                std::cerr<<"ERROR: Graph evaluation not matching with cover evaluation at case cout at row:  " << std::to_string(j)<< std::endl;
+        {
+            if (evaluate_graph(g1, r) != cover_value(cout_cover, r))
+            {
+                problems += 1;
+                std::cerr << "ERROR: Graph evaluation not matching with cover evaluation at case cout at row:  " << std::to_string(j) << std::endl;
             }
 
-            if (evaluate_graph(g2,r) != cover_value(sum_cover,r)){
-                problems +=1;
-                std::cerr<<"ERROR: Graph evaluation not matching with cover evaluation at case sum at row:  " << std::to_string(j)<< std::endl;
+            if (evaluate_graph(g2, r) != cover_value(sum_cover, r))
+            {
+                problems += 1;
+                std::cerr << "ERROR: Graph evaluation not matching with cover evaluation at case sum at row:  " << std::to_string(j) << std::endl;
             }
-            j+=1;
+            j += 1;
         }
-        j=0;
+        j = 0;
         for (auto const &r : rowlist4)
         {
-            if (evaluate_graph(g3,r) != cover_value(big_cover,r)){
-                problems +=1;
-                std::cerr<<"ERROR: Graph evaluation not matching with cover evaluation at case big at row:  " << std::to_string(j)<< std::endl;
+            if (evaluate_graph(g3, r) != cover_value(big_cover, r))
+            {
+                problems += 1;
+                std::cerr << "ERROR: Graph evaluation not matching with cover evaluation at case big at row:  " << std::to_string(j) << std::endl;
             }
-            j+=1;
+            j += 1;
         }
 
+        // -------------  Test for write_to_verilog  ----------------- //
+
+        MappedNetlist m;
+        m.module_name = "chain";
+        m.input_list = {"a", "b", "c"};
+        m.output_list = {"f"};
+
+        cell_instance u0;
+        u0.cell_name = "NAND3";
+        u0.instance_name = "U0";
+        u0.pin_to_net_connections = {
+            {"A", "a"}, {"B", "b"}, {"C", "c"}, {"Y", "n5"}};
+
+        cell_instance u1;
+        u1.cell_name = "INV";
+        u1.instance_name = "U1";
+        u1.pin_to_net_connections = {
+            {"A", "n5"}, {"Y", "f"}};
+
+        m.instance_list = {u0, u1};
+
+        std::string verilogtest = write_to_verilog(m);
+        std::string expectedverilog =
+            "module chain(a, b, c, f);\n"
+            "input a, b, c;\n"
+            "output f;\n"
+            "wire n5;\n"
+            "NAND3 U0 (.A(a) ,.B(b) ,.C(c) ,.Y(n5));\n"
+            "INV U1 (.A(n5) ,.Y(f));\n"
+            "endmodule";
+
+        if (verilogtest != expectedverilog){
+            problems+=1;
+            std::cerr<<"ERROR: Expected\n" + expectedverilog +"\n but got: \n" + verilogtest << std::endl;
+        }
         if (problems > 0)
         {
             std::cerr << "Number of problems: " << problems << std::endl;

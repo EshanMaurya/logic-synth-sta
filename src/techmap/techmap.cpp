@@ -3,6 +3,7 @@
 #include "gates.hpp"
 #include "techmap.hpp"
 #include "decompose.hpp"
+#include "mapped_netlist.hpp"
 #include <algorithm>
 #include <string>
 #include <stdexcept>
@@ -242,5 +243,106 @@ SOP cover_to_sop(const std::vector<lss::Cube> &cover, const std::vector<std::str
     }
 
     result.Inverted_Flag = SOP::InvertedFlag::Normal;
+    return result;
+}
+
+static std::string net_name_for_node(const int &node_number, std::vector<std::string> const &var_names, std::string const &output_name, const SubjectGraph &Graph){ // Helper function
+    node n = Graph.VectorNode.at(node_number);
+    if (n.NodeType == node::type::PI){
+        return var_names.at(n.pinIndex);
+    } else if (node_number == Graph.root){
+        return output_name;
+    } else{ return ("n" + std::to_string(node_number));}
+}
+
+MappedNetlist cells_to_netlist(const std::vector<mapped_cell>&mappedcells,std::vector<pattern> const &patterns, std::vector<std::string> const &var_names, std::string const &output_name, SubjectGraph const &Graph, const std::string &module_name){
+    std::vector<Gate>gates = build_library();
+    MappedNetlist result;
+    result.input_list = var_names;
+    result.output_list = {output_name};
+    result.module_name = module_name;
+    int i = 0;
+    for (const mapped_cell &c: mappedcells){
+        Gate &g = gates.at(patterns.at(c.patternIndex).gateIndex);
+        cell_instance U;
+        U.instance_name = "U" + std::to_string(i);
+        U.cell_name = g.gate_name;
+        int k = 0;
+        for (const pin &p: g.pins){
+            std::string net_name;
+            if (p.direction == pin::pinDirections::Input){
+                net_name = net_name_for_node(c.inputNodes.at(k),var_names,output_name, Graph);
+                k+=1;
+            } else {
+                net_name = net_name_for_node(c.outputNode, var_names, output_name, Graph);
+            }
+            pin_to_net pn;
+            pn.net_name = net_name;
+            pn.pin_name = p.name;
+            U.pin_to_net_connections.push_back(pn);
+        }
+        result.instance_list.push_back(U);
+        i+=1;
+    }
+    return result;
+}  
+
+std::string write_to_verilog(const MappedNetlist &m){
+    // Creation of initial line
+    std::string result;
+    std::string initial_line;
+    std::string inputliststr; // Input list string
+    inputliststr.append("(");
+    for (std::size_t i = 0; i<m.input_list.size(); i++){
+        inputliststr.append(m.input_list.at(i) + ", ");
+    }
+    
+    initial_line.append(inputliststr);
+    initial_line.append(m.output_list.at(0)); // Hardcoded for now, assuming one output
+    initial_line.append(");");
+    result.append("module " + m.module_name +initial_line);
+    
+    // Creation of input line
+    result.append("\ninput " + inputliststr.substr(1, inputliststr.length()-3) + ";");
+    // Creation of output line
+    result.append("\noutput "+m.output_list.at(0) + ";");
+    // Wire Names condition 
+    std::set<std::string> wire_names;
+    for (const cell_instance &U: m.instance_list){
+        for (const pin_to_net &pn : U.pin_to_net_connections){
+            wire_names.insert(pn.net_name);
+        }
+    }
+    for (const std::string &input_name : m.input_list){
+        wire_names.erase(input_name);
+    }
+    for (const std::string &output_name : m.output_list){
+        wire_names.erase(output_name);
+    }  
+
+    // Creation of wire line
+    if (wire_names.empty() == false){
+        std::string wire_line;
+        for (const std::string &wire: wire_names){
+            wire_line.append(wire+" ,");
+        }
+        wire_line = wire_line.substr(0,wire_line.length()-2);
+        wire_line.append(";");
+        result.append("\nwire "  + wire_line);
+    }
+
+    // Instance line generation
+
+    for(const cell_instance &c: m.instance_list){
+        std::string pin_line;
+        for (const pin_to_net &pn: c.pin_to_net_connections){
+            pin_line.append("."+pn.pin_name+"(" + pn.net_name + ")" + " ,");
+        }
+        pin_line = pin_line.substr(0,pin_line.length()-2);
+        result.append("\n" + c.cell_name+ " " + c.instance_name + " (" + pin_line + ");");
+    }
+    // end module line
+    result.append("\nendmodule");
+
     return result;
 }
